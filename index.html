@@ -1,144 +1,73 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>JARVIS Immersif — page de test</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#01040a">
+<title>JARVIS Immersif — expériences</title>
 <style>
-  :root { color-scheme: dark; }
-  body { font: 18px -apple-system, system-ui, sans-serif; background: #0b1020; color: #e8ecff; margin: 0; padding: 2rem; }
-  main { max-width: 760px; margin: 0 auto; }
-  h1 { font-size: 1.6rem; margin: 0 0 .3rem; }
-  h2 { font-size: 1.15rem; margin: 2rem 0 .6rem; color: #9fb4ff; }
-  p { line-height: 1.45; }
-  ul { padding-left: 1.2rem; }
-  li { margin: .35rem 0; }
-  .oui { color: #6ee7a8; } .non { color: #ff8a8a; } .petit { font-size: .8rem; color: #8892b8; word-break: break-all; }
-  button { font: inherit; font-size: 1.15rem; padding: .9rem 1.6rem; border-radius: 1.4rem; border: 0; margin: .3rem 0;
-           background: #3b5bff; color: white; cursor: pointer; }
-  button:disabled { background: #333a55; color: #8892b8; }
-  model { width: 100%; max-width: 480px; height: 340px; display: block; margin-top: .8rem; border-radius: 1.2rem; background: #141a33; }
-  #repli { display: none; color: #ff8a8a; }
-  footer { margin-top: 3rem; }
+  :root { --bg:#01040a; --cy:#62f3ff; --tx:#d7e6ee; --dim:#8aa3b0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: radial-gradient(ellipse at 50% 0%, #0b1f33 0%, var(--bg) 60%);
+    color: var(--tx); font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", system-ui, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 56px 28px 64px; }
+  h1 { font-weight: 600; font-size: 2.4rem; margin: 0 0 .4rem; letter-spacing: .01em; }
+  h1 span { color: var(--cy); }
+  .chapo { color: var(--dim); font-size: 1.1rem; margin: 0 0 2.2rem; line-height: 1.5; }
+  .grille { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 22px; }
+  a.carte { display: flex; flex-direction: column; gap: .7rem; padding: 26px 26px 24px; border-radius: 28px; text-decoration: none;
+    color: inherit; background: rgba(98,243,255,.06); border: 1px solid rgba(98,243,255,.22); transition: transform .2s, background .2s; min-height: 220px; }
+  a.carte:hover, a.carte:focus-visible { transform: translateY(-3px); background: rgba(98,243,255,.12); outline: none; }
+  .carte .icone { width: 64px; height: 64px; border-radius: 50%; }
+  .carte h2 { margin: 0; font-size: 1.45rem; font-weight: 600; }
+  .carte p { margin: 0; color: var(--dim); line-height: 1.45; }
+  .badges { margin-top: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+  .badge { font-size: .8rem; padding: .3rem .7rem; border-radius: 99px; background: rgba(255,255,255,.08); color: var(--tx); }
+  .badge.xr { background: rgba(98,243,255,.18); color: var(--cy); }
+  footer { margin-top: 2.6rem; color: var(--dim); font-size: .9rem; line-height: 1.5; }
+  #etat-xr { color: var(--cy); }
 </style>
 </head>
 <body>
 <main>
-  <h1>JARVIS Immersif — page de test</h1>
-  <p>Cette page vérifie ce que le casque sait faire en 3D dans ce navigateur, puis propose d'entrer dans un espace d'étoiles autour de toi.</p>
+  <h1>JARVIS <span>Immersif</span></h1>
+  <p class="chapo">Les expériences à vivre dans Safari sur le casque. Choisis-en une, puis appuie sur
+    « Entrer dans l'espace » pour sortir de la fenêtre.</p>
 
-  <h2>1. Diagnostic</h2>
-  <ul id="resultats"></ul>
+  <div class="grille" id="experiences"></div>
 
-  <h2>2. Monde virtuel complet (WebXR)</h2>
-  <p>Appuie sur le bouton, accepte la demande d'autorisation, puis regarde autour de toi. Pince les doigts pour changer la couleur de l'orbe. Pour sortir, appuie sur la Digital Crown.</p>
-  <button id="entrer" disabled>Entrer dans l'espace</button>
-  <p id="etat-xr" class="petit"></p>
-
-  <h2>3. Objet en relief (élément model)</h2>
-  <p>Si ton système le permet, l'orbe ci-dessous apparaît en relief. Tu peux la faire tourner du regard et d'un pincement.</p>
-  <model id="objet" stagemode="orbit"><source src="orbe.usdz" type="model/vnd.usdz+zip"></model>
-  <p id="repli">L'objet en relief n'est pas pris en charge ici.</p>
-
-  <footer class="petit">Page de test du projet JARVIS Vision Pro, 30/11/2026. Aucune donnée n'est envoyée.</footer>
+  <footer>
+    <p id="etat-xr">Vérification de WebXR…</p>
+    <p>Pour revenir : Digital Crown pour quitter l'espace, puis le bouton retour de Safari.</p>
+  </footer>
 </main>
-
-<script type="importmap">
-{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
-</script>
 <script>
-  // Diagnostic (repris de la sonde de l'étude B50)
-  const ul = document.getElementById('resultats');
-  window.ligne = (nom, ok, detail = '') => {
-    const li = document.createElement('li');
-    li.innerHTML = `${nom} : <b class="${ok ? 'oui' : 'non'}">${ok ? 'oui' : 'non'}</b> <span class="petit">${detail}</span>`;
-    ul.appendChild(li);
-  };
-  const ua = navigator.userAgent;
-  const versionSafari = (ua.match(/Version\/([\d.]+)/) || [])[1];
-  const dansSafari = /Safari\//.test(ua) && !!versionSafari;
-  ligne('Ouverte dans Safari', dansSafari, versionSafari ? `version ${versionSafari}` : 'vue web d\'une app');
-  ligne('Élément model (objet en relief)', 'HTMLModelElement' in window);
-  ligne('Décor immersif de site (visionOS 27)', 'HTMLModelElement' in window && 'requestImmersive' in HTMLModelElement.prototype);
-  ligne('WebXR présent', !!navigator.xr);
-  ligne('WebGPU', !!navigator.gpu);
-  ligne('Adresse sécurisée (https)', window.isSecureContext);
-  const navLi = document.createElement('li'); navLi.className = 'petit'; navLi.textContent = ua; ul.appendChild(navLi);
-
-  const objet = document.getElementById('objet');
-  if (!('HTMLModelElement' in window)) document.getElementById('repli').style.display = 'block';
-  else if (objet.ready) objet.ready.then(() => ligne('Objet en relief chargé', true), (e) => ligne('Objet en relief chargé', false, String(e)));
-</script>
-<script type="module">
-  import * as THREE from 'three';
-  const bouton = document.getElementById('entrer');
+  /* Liste des expériences : ajouter une entrée ici suffit pour qu'elle apparaisse. */
+  const EXPERIENCES = [
+    { href: 'porte-unique/', titre: 'La Porte Unique',
+      texte: 'La théorie animée en quatre scènes, avec sa poussière d’espace-temps : à regarder dans la fenêtre ou à vivre tout autour de soi.',
+      couleur: 'radial-gradient(circle at 40% 35%, #fff 0%, #9af7ff 18%, #1b6c86 55%, #01040a 75%)',
+      badges: ['Animation 3D', 'Dans l’espace', 'Mot de passe'] },
+    { href: 'orbe/', titre: 'Orbe et ciel étoilé',
+      texte: 'La scène d’essai : 4 000 étoiles et une orbe lumineuse à 1,5 m devant soi ; un pincement change sa couleur. Avec le diagnostic du casque.',
+      couleur: 'radial-gradient(circle at 40% 35%, #cfe0ff 0%, #4f7dff 30%, #142a6b 60%, #01040a 78%)',
+      badges: ['Essai', 'Dans l’espace', 'Diagnostic'] }
+  ];
+  const grille = document.getElementById('experiences');
+  for (const x of EXPERIENCES) {
+    const a = document.createElement('a'); a.className = 'carte'; a.href = x.href;
+    const ic = document.createElement('div'); ic.className = 'icone'; ic.style.background = x.couleur;
+    const h = document.createElement('h2'); h.textContent = x.titre;
+    const p = document.createElement('p'); p.textContent = x.texte;
+    const b = document.createElement('div'); b.className = 'badges';
+    for (const t of x.badges) { const s = document.createElement('span'); s.className = 'badge' + (t === 'Dans l’espace' ? ' xr' : ''); s.textContent = t; b.appendChild(s); }
+    a.append(ic, h, p, b); grille.appendChild(a);
+  }
   const etat = document.getElementById('etat-xr');
-
-  if (!navigator.xr) { etat.textContent = 'WebXR absent : ouvre cette page dans Safari sur le casque.'; }
-  else {
-    for (const mode of ['immersive-vr', 'immersive-ar']) {
-      let ok = false;
-      try { ok = await navigator.xr.isSessionSupported(mode); } catch (e) {}
-      ligne(`Mode ${mode}`, ok);
-      if (mode === 'immersive-vr' && ok) bouton.disabled = false;
-    }
-    if (bouton.disabled) etat.textContent = 'Le mode immersif n\'est pas proposé ici.';
-  }
-
-  // Scène : ciel d'étoiles, orbe lumineuse et anneau, à 1,5 m devant soi
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(window.devicePixelRatio);
-  renderer.xr.enabled = true;
-  renderer.xr.setReferenceSpaceType('local');
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x02030a);
-  const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 200);
-
-  const n = 4000, pos = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) {
-    const r = 30 + Math.random() * 60, t = Math.random() * Math.PI * 2, p = Math.acos(2 * Math.random() - 1);
-    pos.set([r * Math.sin(p) * Math.cos(t), r * Math.cos(p), r * Math.sin(p) * Math.sin(t)], i * 3);
-  }
-  const etoilesGeo = new THREE.BufferGeometry(); etoilesGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  const etoiles = new THREE.Points(etoilesGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.18 }));
-  scene.add(etoiles);
-
-  const couleurs = [0x4f7cff, 0x6ee7a8, 0xffb347, 0xff6fa8, 0xb98cff];
-  let ic = 0;
-  const orbeMat = new THREE.MeshStandardMaterial({ color: couleurs[0], emissive: couleurs[0], emissiveIntensity: 0.8, roughness: 0.3 });
-  const orbe = new THREE.Mesh(new THREE.SphereGeometry(0.25, 64, 32), orbeMat);
-  orbe.position.set(0, 1.4, -1.5);
-  scene.add(orbe);
-  const anneau = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.012, 16, 128), new THREE.MeshBasicMaterial({ color: 0x9fb4ff }));
-  anneau.position.copy(orbe.position);
-  scene.add(anneau);
-  scene.add(new THREE.AmbientLight(0xffffff, 0.4));
-  const lumiere = new THREE.PointLight(0xffffff, 3, 10); lumiere.position.set(0, 2.5, 0); scene.add(lumiere);
-
-  // Pincement (transient-pointer) ou sélection : change la couleur de l'orbe
-  for (let i = 0; i < 2; i++) {
-    renderer.xr.getController(i).addEventListener('select', () => {
-      ic = (ic + 1) % couleurs.length;
-      orbeMat.color.setHex(couleurs[ic]); orbeMat.emissive.setHex(couleurs[ic]);
-    });
-    scene.add(renderer.xr.getController(i));
-  }
-
-  renderer.setAnimationLoop((t) => {
-    etoiles.rotation.y = t / 120000;
-    anneau.rotation.x = t / 1500; anneau.rotation.y = t / 2300;
-    orbe.scale.setScalar(1 + 0.05 * Math.sin(t / 400));
-    if (renderer.xr.isPresenting) renderer.render(scene, camera);
-  });
-
-  bouton.onclick = async () => {
-    try {
-      const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['hand-tracking'] });
-      ligne('Session immersive ouverte', true);
-      await renderer.xr.setSession(session);
-      session.addEventListener('end', () => { etat.textContent = 'Sortie de l\'espace.'; });
-    } catch (e) { ligne('Session immersive', false, String(e)); }
-  };
+  if (!navigator.xr) etat.textContent = 'WebXR absent ici : les animations se lisent dans la fenêtre. Pour l’espace, ouvre cette page dans Safari sur le casque.';
+  else navigator.xr.isSessionSupported('immersive-vr').then(
+    ok => { etat.textContent = ok ? 'Espace immersif disponible sur cet appareil.' : 'Espace immersif non proposé par ce navigateur : les animations se lisent dans la fenêtre.'; },
+    () => { etat.textContent = 'Espace immersif non vérifiable sur ce navigateur.'; });
 </script>
 </body>
 </html>
