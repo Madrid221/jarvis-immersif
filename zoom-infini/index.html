@@ -2,451 +2,75 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Zoom Infini Universel — prototype</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="robots" content="noindex, nofollow">
+<title>Zoom Infini — expérience protégée</title>
+<link rel="icon" href="data:,">
 <style>
-  html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#fff}
-  canvas{display:block}
-  #hud{position:fixed;left:32px;bottom:92px;pointer-events:none;text-shadow:0 0 12px #000}
-  #titre{font-size:40px;font-weight:200;letter-spacing:.04em;transition:opacity .6s}
-  #sous{font-size:16px;opacity:.75;max-width:520px;margin-top:6px;transition:opacity .6s}
-  #echelle{position:fixed;right:32px;bottom:92px;text-align:right;pointer-events:none;text-shadow:0 0 12px #000}
-  #puiss{font-size:34px;font-weight:200}
-  #humain{font-size:15px;opacity:.75}
-  #barre{position:fixed;left:32px;right:32px;bottom:40px;height:2px;background:rgba(255,255,255,.18)}
-  #curseur{position:absolute;top:-5px;width:12px;height:12px;border-radius:50%;background:#fff;margin-left:-6px;box-shadow:0 0 10px #8cf}
-  #ctrl{position:fixed;top:18px;right:20px;display:flex;gap:10px;align-items:center;font-size:13px;opacity:.6}
-  #ctrl:hover{opacity:1}
-  button{background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:6px;padding:5px 10px;cursor:pointer}
-  #retour{position:fixed;top:14px;left:50%;transform:translateX(-50%);color:#62f3ff;text-decoration:none;font-size:14px;padding:6px 14px;border:1px solid rgba(98,243,255,.35);border-radius:99px;background:rgba(1,4,10,.5)}
-  #fps{position:fixed;top:18px;left:20px;font-size:12px;opacity:.4}
-  #aide{position:fixed;top:44px;left:20px;font-size:12px;opacity:.4}
+  html, body { margin: 0; height: 100%; background: radial-gradient(ellipse at 50% 30%, #1a1030 0%, #000 65%); color: #e6e9f0;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", system-ui, sans-serif; }
+  main { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box; text-align: center; }
+  a { color: #9af7ff; text-decoration: none; position: fixed; top: 22px; left: 26px; font-size: .9rem; letter-spacing: .12em; }
+  h1 { font-weight: 200; font-size: 2.2rem; letter-spacing: .14em; margin: 0 0 .5rem; }
+  p { color: #9aa3b8; margin: 0 0 1.6rem; }
+  form { display: flex; flex-direction: column; gap: 14px; width: min(420px, 90vw); }
+  input[type=password] { font: inherit; font-size: 1.2rem; padding: 1rem 1.2rem; border-radius: 1.2rem; border: 1px solid rgba(160,140,255,.4);
+    background: rgba(255,255,255,.06); color: #fff; text-align: center; }
+  label { color: #9aa3b8; font-size: .95rem; }
+  button { font: inherit; font-size: 1.15rem; padding: 1rem; border-radius: 1.4rem; border: 0; background: #b9a8ff; color: #05030c; font-weight: 600; }
+  button:disabled { opacity: .5; }
+  #msg { min-height: 1.4em; color: #ff9a9a; }
 </style>
-<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.170.0/build/three.module.js"}}</script>
 </head>
 <body>
-<a id="retour" href="../">← Expériences</a>
-<div id="fps"></div>
-<div id="aide">Molette ou + / − : avancer, reculer · glisser : tourner · Espace : pause</div>
-<div id="ctrl">
-  <button id="pause">Pause</button>
-  <button id="moins">−</button><button id="plus">+</button>
-  <button id="sens">Sens ⇄</button>
-  vitesse <input id="vit" type="range" min="0.1" max="1.5" step="0.05" value="0.4">
-</div>
-<div id="hud"><div id="titre"></div><div id="sous"></div></div>
-<div id="echelle"><div id="puiss"></div><div id="humain"></div></div>
-<div id="barre"><div id="curseur"></div></div>
-<script type="module">
-import * as THREE from 'three';
-
-// ---------- Principe ----------
-// z = log10(distance caméra en mètres). La caméra reste à distance 1 de l'origine ;
-// c'est le MONDE qu'on remet à l'échelle (facteur 1/d) à chaque image.
-// Chaque échelle est une couche avec ses propres unités : aucune coordonnée géante
-// n'atteint le GPU, donc aucun tremblement de précision, de 10^-11 à 10^27 m.
-
-const Z_MIN = -10.8, Z_MAX = 27.0;
-const renderer = new THREE.WebGLRenderer({antialias:true, powerPreference:'high-performance'});
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.setSize(innerWidth, innerHeight);
-document.body.appendChild(renderer.domElement);
-const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 1e-3, 1e4);
-scene.add(new THREE.AmbientLight(0xffffff, 0.35));
-const sunLight = new THREE.DirectionalLight(0xfff4e0, 2.2);
-sunLight.position.set(-0.6, 1, 0.35);
-scene.add(sunLight);
-
-// ---------- Outils ----------
-let seed = 7;
-const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-const gauss = () => { let u = 1 - rnd(), v = rnd(); return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v); };
-const gammaInt = (k, s) => { let x = 0; for (let i=0;i<k;i++) x -= Math.log(1-rnd()); return x*s; };
-function randDir(){ const u = rnd()*2-1, t = rnd()*Math.PI*2, r = Math.sqrt(1-u*u); return [r*Math.cos(t), u, r*Math.sin(t)]; }
-function hash3(x,y,z){ let h = Math.sin(x*127.1 + y*311.7 + z*74.7)*43758.5453; return h - Math.floor(h); }
-function noise3(x,y,z){
-  const xi=Math.floor(x), yi=Math.floor(y), zi=Math.floor(z), xf=x-xi, yf=y-yi, zf=z-zi;
-  const s=t=>t*t*(3-2*t), u=s(xf), v=s(yf), w=s(zf);
-  const L=(a,b,t)=>a+(b-a)*t;
-  const c=(i,j,k)=>hash3(xi+i,yi+j,zi+k);
-  return L(L(L(c(0,0,0),c(1,0,0),u),L(c(0,1,0),c(1,1,0),u),v),L(L(c(0,0,1),c(1,0,1),u),L(c(0,1,1),c(1,1,1),u),v),w);
+<a href="../">← Expériences</a>
+<main>
+  <h1>ZOOM INFINI</h1>
+  <p>Saisis le mot de passe pour ouvrir l’expérience sur cet appareil.</p>
+  <form id="f" autocomplete="on">
+    <input id="mdp" type="password" autocomplete="current-password" aria-label="Mot de passe" required>
+    <label><input id="garder" type="checkbox" checked> Se souvenir sur cet appareil</label>
+    <button id="ok" type="submit">Ouvrir</button>
+    <div id="msg" role="alert"></div>
+  </form>
+</main>
+<script>
+/* Contenu chiffré (AES-GCM 256, clé dérivée du mot de passe par PBKDF2-SHA-256). Rien n'est lisible sans le mot de passe. */
+const P = { v: 1, sel: "ir2Nw2asqXeIY+f7UfJHfg==", it: 600000, d: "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" };
+const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const CLE_LOCALE = 'zoom-infini-cle-v1';
+async function ouvrir(cle){
+  const d = b64(P.d);
+  const html = new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: d.slice(0, 12) }, cle, d.slice(12)));
+  window.__cleZoom = cle;
+  document.open(); document.write(html); document.close();
 }
-function fbm(x,y,z,o=5){ let a=0.5, f=1, s=0; for(let i=0;i<o;i++){ s+=a*noise3(x*f,y*f,z*f); f*=2.03; a*=0.5; } return s; }
-const smooth = (a,b,x) => { const t = Math.min(1, Math.max(0, (x-a)/(b-a))); return t*t*(3-2*t); };
-const tint = (hex) => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };
-
-// Nuage de points lumineux : taille de chaque point exprimée dans l'unité de sa couche
-const pointsVS = `
-  attribute float asize; attribute vec3 acol;
-  uniform float uScale, uPx, uOpacity, uGain;
-  varying vec3 vCol; varying float vA;
-  void main(){
-    vec4 mv = modelViewMatrix * vec4(position,1.0);
-    gl_Position = projectionMatrix * mv;
-    float s = asize * uScale * uPx / max(-mv.z, 1e-6);
-    vA = uOpacity * uGain * (1.0 - smoothstep(90.0, 300.0, s));   // évite l'éblouissement au contact
-    if (s < 1.5) { vA *= s / 1.5; s = 1.5; }              // points minuscules : on baisse l'intensité
-    gl_PointSize = min(s, 300.0);
-    vCol = acol;
-  }`;
-const glowFS = `
-  varying vec3 vCol; varying float vA;
-  void main(){
-    vec2 p = gl_PointCoord*2.0-1.0; float r2 = dot(p,p);
-    if (r2 > 1.0) discard;
-    float a = exp(-r2*3.5) * vA;
-    gl_FragColor = vec4(vCol*a, a);
-  }`;
-const solidFS = `
-  varying vec3 vCol; varying float vA;
-  void main(){
-    vec2 p = gl_PointCoord*2.0-1.0; float r2 = dot(p,p);
-    if (r2 > 1.0) discard;
-    float n = sqrt(1.0-r2);
-    float l = 0.25 + 0.75*max(0.0, dot(normalize(vec3(p.x,-p.y,n)), normalize(vec3(-0.4,0.5,0.8))));
-    gl_FragColor = vec4(vCol*l + pow(l,24.0)*0.5, vA);
-  }`;
-const allPointMats = [];
-function makePoints(pos, col, size, solid=false, gain=1){
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos,3));
-  g.setAttribute('acol', new THREE.Float32BufferAttribute(col,3));
-  g.setAttribute('asize', new THREE.Float32BufferAttribute(size,1));
-  const m = new THREE.ShaderMaterial({
-    uniforms:{uScale:{value:1}, uPx:{value:1}, uOpacity:{value:1}, uGain:{value:gain}},
-    vertexShader: pointsVS, fragmentShader: solid ? solidFS : glowFS,
-    transparent:true, depthWrite: solid, depthTest: true,
-    blending: solid ? THREE.NormalBlending : THREE.AdditiveBlending
-  });
-  m.userData.base = 1; allPointMats.push(m);
-  const p = new THREE.Points(g, m); p.frustumCulled = false; return p;
+async function depuisMdp(mdp){
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(mdp), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(P.sel), iterations: P.it, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, true, ['decrypt']);
 }
-class Buf { constructor(){ this.p=[]; this.c=[]; this.s=[]; }
-  add(x,y,z,col,s){ this.p.push(x,y,z); this.c.push(col[0],col[1],col[2]); this.s.push(s); }
-  build(solid, gain=1){ return makePoints(this.p,this.c,this.s,solid,gain); } }
-
-// ---------- Couches ----------
-// L = unité de la couche (m), off = position de son origine par rapport au point visé (m),
-// f = [début apparition, pleine, début disparition, fin] en z.
-const layers = [];
-function layer(name, L, off, f, build){
-  const g = new THREE.Group(); build(g); scene.add(g);
-  const mats = []; g.traverse(o => { if (o.material) mats.push(o.material); });
-  mats.forEach(m => { if (m.userData.base === undefined) m.userData.base = m.opacity; m.transparent = true; });
-  layers.push({name, L, off:new THREE.Vector3(...off), f, g, mats});
+async function cleGardee(){
+  const gardee = localStorage.getItem(CLE_LOCALE);
+  if (!gardee) return;
+  try { await ouvrir(await crypto.subtle.importKey('raw', b64(gardee), 'AES-GCM', true, ['decrypt'])); }
+  catch (e) { console.warn('clé mémorisée refusée :', e && e.message); localStorage.removeItem(CLE_LOCALE); }
 }
-
-// 1. Atome de carbone : noyau + orbitales 1s, 2s, 2p (échantillonnées sur |psi|²)
-layer('atome', 1e-10, [0,0,0], [-99,-99,-9.9,-9.2], g => {
-  const e = new Buf();
-  for (let i=0;i<9000;i++){ const r=gammaInt(3,0.06), d=randDir(); e.add(d[0]*r,d[1]*r,d[2]*r,tint(0x9fd8ff),0.03); }
-  for (let i=0;i<14000;i++){ const r=gammaInt(3,0.22), d=randDir(); e.add(d[0]*r,d[1]*r,d[2]*r,tint(0x4f8cff),0.04); }
-  for (let ax=0; ax<3; ax++) for (let i=0;i<12000;i++){
-    const r=gammaInt(5,0.11); const u=(rnd()<0.5?-1:1)*Math.pow(rnd(),1/3); const t=rnd()*Math.PI*2, q=Math.sqrt(1-u*u);
-    const v=[q*Math.cos(t)*r, q*Math.sin(t)*r, u*r]; const c = [tint(0xff7ad9), tint(0x7affc4), tint(0xffd36a)][ax];
-    e.add(v[(ax+1)%3], v[(ax+2)%3], v[ax], c, 0.045);
-  }
-  g.add(e.build(false, 0.3));
-  const n = new Buf();
-  for (let i=0;i<12;i++){ const d=randDir(), r=0.035*Math.cbrt(rnd()); n.add(d[0]*r,d[1]*r,d[2]*r, i%2?tint(0xff4b3e):tint(0x5a7dff), 0.05); }
-  g.add(n.build(true));
+/* la page est réécrite seulement une fois la porte entièrement chargée */
+if (document.readyState === 'complete') cleGardee(); else addEventListener('load', () => setTimeout(cleGardee, 0));
+document.getElementById('f').addEventListener('submit', async e => {
+  e.preventDefault();
+  const ok = document.getElementById('ok'), msg = document.getElementById('msg');
+  ok.disabled = true; msg.textContent = '';
+  try {
+    const cle = await depuisMdp(document.getElementById('mdp').value);
+    const d = b64(P.d);
+    await crypto.subtle.decrypt({ name: 'AES-GCM', iv: d.slice(0, 12) }, cle, d.slice(12));   /* vérifie le mot de passe avant de remplacer la page */
+    if (document.getElementById('garder').checked)
+      localStorage.setItem(CLE_LOCALE, btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.exportKey('raw', cle)))));
+    await ouvrir(cle);
+  } catch (err) { msg.textContent = 'Mot de passe incorrect.'; ok.disabled = false; }
 });
-
-// 2. ADN : double hélice (10,5 paires par tour, 0,34 nm par paire, rayon 1 nm)
-layer('adn', 1e-9, [0,-1e-9,0], [-10.4,-9.7,-8.1,-7.2], g => {
-  const b = new Buf(); const N=420;
-  const baseCols=[tint(0xff5a5a),tint(0x5aff8c),tint(0x5ab4ff),tint(0xffd25a)];
-  for (let i=-N/2;i<N/2;i++){
-    const a=i*2*Math.PI/10.5, x=i*0.34;
-    const A=[x,Math.cos(a),Math.sin(a)], B=[x,Math.cos(a+2.4),Math.sin(a+2.4)];
-    b.add(...A, tint(0xd8e4ff), 0.34); b.add(...B, tint(0xd8e4ff), 0.34);
-    const k = Math.floor(hash3(i,1,2)*4);
-    for (let j=1;j<6;j++){ const t=j/6; b.add(A[0], A[1]+(B[1]-A[1])*t, A[2]+(B[2]-A[2])*t, baseCols[t<0.5?k:3-k], 0.24); }
-  }
-  g.add(b.build(true));
-  const halo = new Buf();
-  for (let i=0;i<6000;i++){ const x=(rnd()-0.5)*N*0.34, d=randDir(), r=1.6+rnd()*3; halo.add(x,d[1]*r,d[2]*r,tint(0x3060a0),0.25); }
-  g.add(halo.build(false));
-});
-
-// 3. Cellule primitive : membrane, noyau, chromatine, organites
-layer('cellule', 1e-5, [0,0,0], [-7.6,-6.8,-4.6,-3.9], g => {
-  const b = new Buf();
-  for (let i=0;i<30000;i++){ const d=randDir(); const r=1+0.04*(fbm(d[0]*3,d[1]*3,d[2]*3,3)-0.5); b.add(d[0]*r,d[1]*r,d[2]*r,tint(0x2fd6c8),0.03); }
-  for (let i=0;i<9000;i++){ const d=randDir(), r=0.35; b.add(d[0]*r,d[1]*r,d[2]*r,tint(0xa070ff),0.025); }
-  for (let w=0; w<30; w++){ let p=w===0?[0,0,0]:randDir().map(v=>v*0.3*rnd()); for(let s=0;s<700;s++){
-    p=p.map(v=>v+gauss()*0.008); const l=Math.hypot(...p); if(l>0.33) p=p.map(v=>v*0.33/l);
-    b.add(...p, tint(0xff7ab8), 0.006); } }
-  for (let m=0;m<40;m++){ const c=randDir().map(v=>v*(0.45+0.45*rnd())), ax=randDir();
-    for(let s=0;s<220;s++){ const t=(rnd()-0.5)*0.12; const d=randDir(); b.add(c[0]+ax[0]*t+d[0]*0.025, c[1]+ax[1]*t+d[1]*0.025, c[2]+ax[2]*t+d[2]*0.025, tint(0xff9a3c), 0.012); } }
-  for (let i=0;i<5000;i++){ const d=randDir(), r=0.4+0.55*rnd(); b.add(d[0]*r,d[1]*r,d[2]*r,tint(0x4070a0),0.008); }
-  g.add(b.build(false, 0.35));
-});
-
-// 4. Tapis microbien : colonies de cellules au fond de l'eau
-layer('colonie', 1e-3, [0,0,0], [-5.2,-4.4,-2.2,-1.5], g => {
-  const b = new Buf();
-  b.add(0,0,0,tint(0x2fd6c8),0.02);
-  for (let i=0;i<22000;i++){ const ang=rnd()*Math.PI*2, r=Math.sqrt(rnd())*6;
-    const x=Math.cos(ang)*r, z=Math.sin(ang)*r; const dens=fbm(x*0.6,0,z*0.6,4); if (dens<0.36 && r>0.4) continue;
-    b.add(x, (rnd()-0.5)*0.04, z, hash3(i,3,1)<0.7?tint(0x3fc89a):tint(0x9ad84a), 0.02+0.015*rnd()); }
-  g.add(b.build(false));
-});
-
-// 5. Rivage d'un océan primitif : relief + eau
-layer('rivage', 1e2, [0,0,0], [-2.6,-1.6,3.9,4.6], g => {
-  const geo = new THREE.PlaneGeometry(600,600,420,420); geo.rotateX(-Math.PI/2);
-  const pos = geo.attributes.position, cols=[];
-  const H = (x,z) => (fbm(x*0.05+3,0.3,z*0.05+1,6)-0.5)*9 + x*0.06;
-  const h0 = H(0,0) + 0.05;
-  for (let i=0;i<pos.count;i++){ const x=pos.getX(i), z=pos.getZ(i); const h=H(x,z)-h0; pos.setY(i,h);
-    const c = h<0.05 ? tint(0xcdb88a) : h<1.5 ? tint(0x7a9a4a) : h<3.5 ? tint(0x6a6250) : tint(0xe8e8ee); cols.push(...c); }
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(cols,3)); geo.computeVertexNormals();
-  g.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({vertexColors:true, roughness:0.95})));
-  const w = new THREE.Mesh(new THREE.PlaneGeometry(600,600).rotateX(-Math.PI/2),
-    new THREE.MeshStandardMaterial({color:0x1f5f8a, roughness:0.15, metalness:0.1, opacity:0.78, transparent:true, depthWrite:false}));
-  w.userData.isWater = true; g.add(w);
-});
-
-// 6. La Terre : relief procédural cohérent avec le rivage (le point visé est sur une côte)
-const R_T = 6.371;
-layer('terre', 1e6, [0,-6.371e6,0], [3.3,4.2,9.0,9.8], g => {
-  const geo = new THREE.IcosahedronGeometry(R_T, 64); const pos=geo.attributes.position, cols=[];
-  const land = (x,y,z) => fbm(x*1.6+5,y*1.6,z*1.6+2,6);
-  const seaLevel = land(0,1,0) + 0.01;
-  for (let i=0;i<pos.count;i++){ const x=pos.getX(i)/R_T, y=pos.getY(i)/R_T, z=pos.getZ(i)/R_T;
-    const h = land(x,y,z)-seaLevel, ice = Math.abs(z)>0.9-0.05*fbm(x*8,y*8,z*8,2);
-    const c = ice ? tint(0xf2f6ff) : h<0 ? (h>-0.03?tint(0x2a7aa8):tint(0x0d3c6e)) : h<0.05 ? tint(0x6f8f42) : h<0.12 ? tint(0x8a7a52) : tint(0xc8c0b0);
-    cols.push(...c); }
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(cols,3));
-  g.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({vertexColors:true, roughness:0.8})));
-  const cg = new THREE.IcosahedronGeometry(R_T*1.006, 32); const cp=cg.attributes.position, cc=[];
-  for (let i=0;i<cp.count;i++){ const x=cp.getX(i), y=cp.getY(i), z=cp.getZ(i); const v=0.55*smooth(0.6,0.75,fbm(x*0.6,y*0.6,z*0.6,5)); cc.push(v,v,v); }
-  cg.setAttribute('color', new THREE.Float32BufferAttribute(cc,3));
-  g.add(new THREE.Mesh(cg, new THREE.MeshBasicMaterial({vertexColors:true, transparent:true, opacity:0.85, blending:THREE.AdditiveBlending, depthWrite:false})));
-  const atm = new THREE.Mesh(new THREE.SphereGeometry(R_T*1.04, 96, 48), new THREE.ShaderMaterial({
-    uniforms:{opacity:{value:1}}, transparent:true, side:THREE.BackSide, blending:THREE.AdditiveBlending, depthWrite:false,
-    vertexShader:`varying vec3 vN; varying vec3 vV; void main(){ vec4 mv=modelViewMatrix*vec4(position,1.); vN=normalize(normalMatrix*normal); vV=normalize(-mv.xyz); gl_Position=projectionMatrix*mv; }`,
-    fragmentShader:`uniform float opacity; varying vec3 vN; varying vec3 vV; void main(){ float f=pow(1.0-abs(dot(vN,vV)),3.0); gl_FragColor=vec4(vec3(0.35,0.6,1.0)*f*opacity*1.6,1.0); }`
-  })); atm.material.userData.base = 1; atm.material.userData.uniformOpacity = true; g.add(atm);
-});
-
-// 7. Terre + Lune
-layer('lune', 1e8, [0,-6.371e6,0], [7.3,8.0,9.7,10.4], g => {
-  const moon = new THREE.Mesh(new THREE.IcosahedronGeometry(0.01737*3, 8), new THREE.MeshStandardMaterial({color:0xb8b4ac, roughness:1}));
-  moon.position.set(-3.844*0.7, 0, 3.844*0.714); g.add(moon);
-  const pts=[]; for(let i=0;i<=256;i++){ const a=i/256*Math.PI*2; pts.push(new THREE.Vector3(Math.cos(a)*3.844,0,Math.sin(a)*3.844)); }
-  g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({color:0x8899bb, opacity:0.35, transparent:true})));
-});
-
-// 8. Système solaire (unité 1e11 m ; Soleil décalé de 1 UA)
-const AU = 1.496;
-layer('solaire', 1e11, [-1.496e11,0,0], [9.3,10.2,13.4,14.3], g => {
-  const b = new Buf(); b.add(0,0,0,tint(0xfff0c0),0.35); b.add(0,0,0,tint(0xffa040),1.2);
-  g.add(b.build(false));
-  const planets=[[0.387,0xb0a090],[0.723,0xe8c890],[1,0x5aa0ff],[1.524,0xd06040],[5.2,0xd8b080],[9.58,0xe0d0a0],[19.2,0x9ad8e8],[30.1,0x5a7aff]];
-  const pb = new Buf();
-  planets.forEach(([a,c],k)=>{ const r=a*AU; const ang = k===2 ? 0 : hash3(k,9,9)*Math.PI*2;
-    pb.add(Math.cos(ang)*r,0,Math.sin(ang)*r,tint(c), k===2?0.06:0.05+0.01*k);
-    const pts=[]; for(let i=0;i<=360;i++){ const t=i/360*Math.PI*2; pts.push(new THREE.Vector3(Math.cos(t)*r,0,Math.sin(t)*r)); }
-    g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({color:k===2?0x6fb0ff:0x6a7090, opacity:0.45, transparent:true}))); });
-  for (let i=0;i<8000;i++){ const a=rnd()*Math.PI*2, r=(2.2+rnd()*1.1)*AU; pb.add(Math.cos(a)*r,gauss()*0.05,Math.sin(a)*r,tint(0x8a8070),0.012); }
-  for (let i=0;i<12000;i++){ const a=rnd()*Math.PI*2, r=(30+rnd()*20)*AU; pb.add(Math.cos(a)*r,gauss()*1.5,Math.sin(a)*r,tint(0x6a8aa0),0.05); }
-  g.add(pb.build(false));
-});
-
-// 9. Nuage de Oort (unité 1e15 m)
-layer('oort', 1e15, [-1.496e11,0,0], [13.5,14.4,16.4,17.2], g => {
-  const b = new Buf(); b.add(0,0,0,tint(0xfff0c0),0.05);
-  for (let i=0;i<40000;i++){ const d=randDir(), r=0.3+Math.pow(rnd(),0.6)*14; b.add(d[0]*r,d[1]*r*(r<3?0.4:1),d[2]*r,tint(0x7890b0),0.03+0.03*rnd()); }
-  g.add(b.build(false, 0.6));
-});
-
-// 10. Étoiles voisines (unité 1e17 m ≈ 10 années-lumière)
-const starCol = () => { const t=rnd(); return t<0.6?tint(0xffc890):t<0.8?tint(0xfff4e8):t<0.93?tint(0xaac8ff):tint(0xff8a60); };
-layer('etoiles', 1e17, [0,0,0], [15.8,16.7,19.3,20.1], g => {
-  const b = new Buf(); b.add(0,0,0,tint(0xfff0c0),0.25);
-  for (let i=0;i<14000;i++){ const d=randDir(), r=0.4+Math.cbrt(rnd())*70; b.add(d[0]*r,d[1]*r*0.6,d[2]*r,starCol(),0.18+0.5*Math.pow(rnd(),4)); }
-  g.add(b.build(false, 1.6));
-});
-
-// Générateur de galaxie spirale (rayon 1)
-function galaxy(b, n, cx, cy, cz, R, tilt, arms=4, core=0xffe0b0, arm=0x9ab8ff, ps=0.02){
-  const ct=Math.cos(tilt), st=Math.sin(tilt);
-  for (let i=0;i<n;i++){ let x,y,z,c;
-    if (rnd()<0.22){ const r=Math.abs(gauss())*0.12; const d=randDir(); x=d[0]*r; y=d[1]*r*0.6; z=d[2]*r; c=tint(core); }
-    else { const r=0.08+Math.pow(rnd(),0.7)*0.95; const k=Math.floor(rnd()*arms);
-      const a=k*2*Math.PI/arms + Math.log(r/0.08)*2.2 + gauss()*0.22*(1.2-r);
-      x=Math.cos(a)*r+gauss()*0.03; z=Math.sin(a)*r+gauss()*0.03; y=gauss()*0.015; c = rnd()<0.15?tint(0xff7aa8):rnd()<0.6?tint(arm):tint(0xfff0e0); }
-    const y2=y*ct - z*st, z2=y*st + z*ct;
-    b.add(cx+x*R, cy+y2*R, cz+z2*R, c, ps*(0.6+rnd()));
-  }
-}
-// 11. Voie lactée (unité 1e20 m ; Soleil à 2,6e20 m du centre)
-layer('galaxie', 1e20, [-2.6e20,0,0], [18.7,19.7,22.0,22.8], g => {
-  const b = new Buf(); galaxy(b, 220000, 0,0,0, 5, 0, 4, 0xffe2b0, 0x9ab8ff, 0.03);
-  for (let i=0;i<20000;i++){ const r=0.4+rnd()*4.2, a=rnd()*Math.PI*2; b.add(Math.cos(a)*r,gauss()*0.04,Math.sin(a)*r,tint(0x40284a),0.25); }
-  b.add(2.6,0,0,tint(0xffffff),0.05);
-  g.add(b.build(false));
-});
-// 12. Groupe local (unité 1e22 m)
-layer('groupe', 1e22, [0,0,0], [21.4,22.2,23.5,24.2], g => {
-  const b = new Buf();
-  galaxy(b, 40000, 0,0,0, 0.05, 0, 4, 0xffe2b0, 0x9ab8ff, 0.004);
-  galaxy(b, 60000, 1.8,0.5,-1.5, 0.11, 1.1, 2, 0xffe8c8, 0xb8c8ff, 0.006);
-  galaxy(b, 15000, 1.6,-0.3,-0.9, 0.03, 0.6, 2, 0xd8e0ff, 0xa8c0ff, 0.003);
-  for (let i=0;i<60;i++){ const d=randDir(), r=0.2+rnd()*2.5, s=0.003+rnd()*0.008; const c=[d[0]*r,d[1]*r,d[2]*r];
-    for (let j=0;j<500;j++){ const e=randDir(), q=Math.abs(gauss())*s; b.add(c[0]+e[0]*q,c[1]+e[1]*q,c[2]+e[2]*q,tint(0xc8c0ff),0.003); } }
-  g.add(b.build(false, 1.5));
-});
-// 13. Toile cosmique (unité 1e24 m) : nœuds reliés par des filaments
-layer('toile', 1e24, [0,0,0], [23.2,24.0,26.0,26.7], g => {
-  const nodes=[[0,0,0]]; for(let i=0;i<160;i++) nodes.push([(rnd()-0.5)*24,(rnd()-0.5)*24,(rnd()-0.5)*24]);
-  const b = new Buf();
-  nodes.forEach((n,i)=>{ const near = nodes.map((m,j)=>[Math.hypot(m[0]-n[0],m[1]-n[1],m[2]-n[2]),j]).sort((a,b)=>a[0]-b[0]).slice(1,4);
-    near.forEach(([dist,j])=>{ if (j<i) return; const m=nodes[j]; const cnt=Math.floor(dist*260);
-      for(let k=0;k<cnt;k++){ const t=rnd(); const w=0.12*(1-Math.abs(t-0.5)); b.add(n[0]+(m[0]-n[0])*t+gauss()*w, n[1]+(m[1]-n[1])*t+gauss()*w, n[2]+(m[2]-n[2])*t+gauss()*w, rnd()<0.5?tint(0x6a5aff):tint(0xa070ff), 0.03); } });
-    for(let k=0;k<700;k++){ const e=randDir(), q=Math.abs(gauss())*0.25; b.add(n[0]+e[0]*q,n[1]+e[1]*q,n[2]+e[2]*q, rnd()<0.6?tint(0xffc8a0):tint(0xfff0ff), 0.035); } });
-  g.add(b.build(false));
-});
-// 14. Bord de l'univers observable : fond diffus cosmologique (rayon 4,4e26 m)
-layer('cmb', 1e26, [0,0,0], [25.7,26.4,99,99], g => {
-  const b = new Buf();
-  for (let i=0;i<90000;i++){ const d=randDir(); const v=fbm(d[0]*5,d[1]*5,d[2]*5,5);
-    const c = v<0.45?tint(0x2040ff):v<0.5?tint(0x40c0ff):v<0.55?tint(0xffd040):tint(0xff5020);
-    b.add(d[0]*4.4,d[1]*4.4,d[2]*4.4,c,0.06); }
-  g.add(b.build(false, 0.6));
-});
-
-// ---------- Récit ----------
-const chapitres = [
-  [-99,'Atome de carbone','Le nuage de ses électrons, un dixième de milliardième de mètre'],
-  [-9.6,'ADN','La double hélice qui porte les instructions du vivant'],
-  [-7.0,'Noyau d’une cellule','Les filaments d’ADN replié, la chromatine'],
-  [-5.6,'Cellule primitive','La vie apparaît il y a environ 3,8 milliards d’années'],
-  [-3.6,'Tapis microbien','Les premières colonies, au fond de l’eau'],
-  [-1.4,'Océan primitif','Le rivage où tout a commencé'],
-  [4.6,'La Terre','Une planète océan de 12 742 km de diamètre'],
-  [8.0,'La Terre et la Lune','384 400 km les séparent'],
-  [10.0,'Système solaire','Huit planètes autour d’une étoile ordinaire'],
-  [14.3,'Nuage de Oort','Les comètes aux confins du Soleil'],
-  [16.8,'Étoiles voisines','Notre quartier de la galaxie'],
-  [19.8,'La Voie lactée','Deux cents milliards d’étoiles'],
-  [22.3,'Le Groupe local','La Voie lactée, Andromède et leurs satellites'],
-  [24.0,'La toile cosmique','Les galaxies tissent des filaments sur des milliards d’années-lumière'],
-  [26.2,'L’univers observable','La lumière la plus ancienne : le fond diffus cosmologique'],
-];
-function humain(d){
-  const ly = 9.4607e15;
-  if (d < 1e-9) return (d*1e12).toPrecision(2)+' picomètres';
-  if (d < 1e-6) return (d*1e9).toPrecision(2)+' nanomètres';
-  if (d < 1e-3) return (d*1e6).toPrecision(2)+' micromètres';
-  if (d < 1) return (d*1e3).toPrecision(2)+' millimètres';
-  if (d < 1e3) return d.toPrecision(2)+' mètres';
-  if (d < 1e12) return Number((d/1e3).toPrecision(2)).toLocaleString('fr-FR')+' km';
-  if (d < 1e15) return Number((d/1.496e11).toPrecision(2)).toLocaleString('fr-FR')+' unités astronomiques';
-  const l = d/ly; if (l < 1e6) return Number(l.toPrecision(2)).toLocaleString('fr-FR')+' années-lumière';
-  if (l < 1e9) return Number((l/1e6).toPrecision(2)).toLocaleString('fr-FR')+' millions d’années-lumière';
-  return Number((l/1e9).toPrecision(2)).toLocaleString('fr-FR')+' milliards d’années-lumière';
-}
-const sup = n => String(n).replace(/-/g,'⁻').replace(/\d/g, c => '⁰¹²³⁴⁵⁶⁷⁸⁹'[c]);
-
-// ---------- Commandes ----------
-let z = Z_MIN, cible = Z_MIN, dir = 1, pause = false, pauseUntil = 0, hold = 0;
-let az = 0.6, azUser = 0, elUser = 0, drag = null;
-const vit = document.getElementById('vit');
-document.getElementById('pause').onclick = () => { pause = !pause; document.getElementById('pause').textContent = pause?'Lecture':'Pause'; };
-document.getElementById('sens').onclick = () => { dir = -dir; };
-const saut = k => { cible = Math.min(Z_MAX, Math.max(Z_MIN, cible + k)); pauseUntil = performance.now()+4000; };
-document.getElementById('plus').onclick = () => saut(1);
-document.getElementById('moins').onclick = () => saut(-1);
-addEventListener('keydown', e => { if (e.code==='Space'){ e.preventDefault(); document.getElementById('pause').click(); } });
-addEventListener('wheel', e => { cible = Math.min(Z_MAX, Math.max(Z_MIN, cible + e.deltaY*0.0025)); pauseUntil = performance.now()+4000; }, {passive:true});
-addEventListener('pointerdown', e => { if (e.target.tagName==='CANVAS') drag=[e.clientX,e.clientY]; });
-addEventListener('pointerup', () => drag=null);
-addEventListener('pointermove', e => { if(!drag) return; azUser -= (e.clientX-drag[0])*0.005; elUser = Math.max(-0.5,Math.min(0.5, elUser+(e.clientY-drag[1])*0.004)); drag=[e.clientX,e.clientY]; });
-addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); });
-// Pilotage externe (essais) : ?z=… fige la caméra
-const q = new URLSearchParams(location.search);
-if (q.has('z')) { z = cible = parseFloat(q.get('z')); pause = true; }
-// Mesure de fluidité : ?bench=1 parcourt tout le voyage et écrit les temps d'image
-const bench = q.has('bench') ? {t:[], done:false} : null;
-if (bench) vit.value = 1.2;
-window.__zoom = { setZ:v=>{ z=cible=v; pause=true; }, get z(){ return z; } };
-
-// ---------- Boucle ----------
-const elTitre=document.getElementById('titre'), elSous=document.getElementById('sous'), elP=document.getElementById('puiss'), elH=document.getElementById('humain'), elC=document.getElementById('curseur'), elF=document.getElementById('fps');
-// Préchauffage : chaque couche est envoyée une fois à la carte graphique avant le départ,
-// pour qu'aucune échelle ne provoque d'à-coup à sa première apparition.
-for (const l of layers){ for (const o of layers) o.g.visible = (o === l); l.g.scale.setScalar(1); l.g.position.set(0,0,0); renderer.render(scene, camera); }
-let last = performance.now(), chap = -1, frames = 0, fpsT = last;
-function frame(now){
-  const dt = Math.min(0.05, (now-last)/1000); last = now;
-  if (!pause && now > pauseUntil){
-    if (hold > 0) { hold -= dt; if (hold <= 0) dir = -dir; }
-    else {
-      const edge = Math.min(cible - Z_MIN, Z_MAX - cible);
-      const ease = 0.25 + 0.75*smooth(0, 1.5, edge + (dir>0 ? (cible<Z_MIN+1?1.5:0) : (cible>Z_MAX-1?1.5:0)));
-      cible += dir * parseFloat(vit.value) * dt * ease;
-      if (cible >= Z_MAX) { cible = Z_MAX; hold = 3; } if (cible <= Z_MIN) { cible = Z_MIN; hold = 3; }
-    }
-  }
-  z += (cible - z) * (1 - Math.exp(-dt*6));
-  const d = Math.pow(10, z);
-
-  // Caméra : distance 1, angle qui respire avec l'échelle
-  az += dt*0.04;
-  const el = 0.85 + 0.25*Math.sin(z*0.35) + elUser - 0.35*smooth(-1,2,z)*(1-smooth(4,6,z));
-  const a = az + azUser;
-  camera.position.set(Math.cos(el)*Math.sin(a), Math.sin(el), Math.cos(el)*Math.cos(a));
-  camera.lookAt(0,0,0);
-  const px = innerHeight*renderer.getPixelRatio()/2/Math.tan(camera.fov*Math.PI/360);
-
-  for (const l of layers){
-    const [a0,a1,b0,b1] = l.f;
-    const v = smooth(a0,a1,z) * (1 - smooth(b0,b1,z));
-    l.g.visible = v > 0.002;
-    if (!l.g.visible) continue;
-    const s = l.L/d;
-    l.g.scale.setScalar(s);
-    l.g.position.copy(l.off).multiplyScalar(1/d);
-    for (const m of l.mats){
-      if (m.uniforms && m.uniforms.uOpacity){ m.uniforms.uOpacity.value = v; m.uniforms.uScale.value = s; m.uniforms.uPx.value = px; }
-      else if (m.userData.uniformOpacity) m.uniforms.opacity.value = v;
-      else m.opacity = m.userData.base * v;
-    }
-  }
-  renderer.render(scene, camera);
-
-  // Interface
-  let k = 0; for (let i=0;i<chapitres.length;i++) if (z >= chapitres[i][0]) k = i;
-  if (k !== chap){ chap = k; elTitre.style.opacity = elSous.style.opacity = 0;
-    setTimeout(()=>{ elTitre.textContent = chapitres[k][1]; elSous.textContent = chapitres[k][2]; elTitre.style.opacity = 1; elSous.style.opacity = .75; }, chap===0?0:300); }
-  elP.textContent = '10' + sup(Math.round(z)) + ' m';
-  elH.textContent = '≈ ' + humain(d);
-  elC.style.left = ((z-Z_MIN)/(Z_MAX-Z_MIN)*100) + '%';
-  if (bench && !bench.done){ bench.t.push(dt*1000);
-    if (hold > 0){ bench.done = true; const a = bench.t.slice(5).sort((x,y)=>x-y);
-      const moy = a.reduce((x,y)=>x+y,0)/a.length, p99 = a[Math.floor(a.length*0.99)], max = a[a.length-1];
-      const r = document.createElement('div'); r.id='bench'; r.textContent = `images=${a.length} moy=${moy.toFixed(2)}ms p99=${p99.toFixed(2)}ms max=${max.toFixed(2)}ms`; document.body.appendChild(r); } }
-  frames++; if (now - fpsT > 1000){ elF.textContent = frames + ' images/s'; frames = 0; fpsT = now; }
-  requestAnimationFrame(frame);
-}
-requestAnimationFrame(frame);
-// Mesure du coût réel d'une image (rendu forcé jusqu'au bout par lecture d'un pixel)
-window.__zoom.perf = (pas = 0.1) => {
-  const gl = renderer.getContext(), px = new Uint8Array(4), t = [];
-  pause = true;
-  for (let v = Z_MIN; v <= Z_MAX; v += pas){
-    z = cible = v; const t0 = performance.now();
-    frame(t0); gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);
-    t.push([v, performance.now()-t0]);
-  }
-  const a = t.map(x=>x[1]).sort((x,y)=>x-y), moy = a.reduce((x,y)=>x+y,0)/a.length;
-  const pire = t.reduce((m,x)=>x[1]>m[1]?x:m);
-  return `images=${a.length} moy=${moy.toFixed(2)}ms med=${a[a.length>>1].toFixed(2)}ms p95=${a[Math.floor(a.length*0.95)].toFixed(2)}ms max=${pire[1].toFixed(2)}ms à z=${pire[0].toFixed(1)}`;
-};
 </script>
 </body>
 </html>
